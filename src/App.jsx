@@ -4,8 +4,8 @@ const POPULAR_STOCKS = ["BBCA", "BBRI", "BMRI", "TLKM", "ASII", "ANTM", "BREN", 
 const STYLES = ["scalping", "swing", "investing"];
 
 const C = {
-  bg: "#050a0f", text: "#c8d8e8", dim: "#4a6a7a", faint: "#2a4a5a", accent: "#00aaff",
-  up: "#00ff88", down: "#ff4466", warn: "#ffcc00", white: "#ffffff",
+  bg: "#0a1118", text: "#dbe6ef", dim: "#93aabb", faint: "#6b8494", accent: "#33bbff",
+  up: "#2ee88a", down: "#ff5c77", warn: "#ffcc00", white: "#ffffff",
 };
 
 const rp = (v) => (v == null || !Number.isFinite(v) ? "—" : v.toLocaleString("id-ID"));
@@ -20,10 +20,10 @@ const TREND_COLOR = { UPTREND: C.up, DOWNTREND: C.down, SIDEWAYS: C.warn };
 const TREND_ICON = { UPTREND: "▲", DOWNTREND: "▼", SIDEWAYS: "◆" };
 
 const card = {
-  background: "rgba(0,0,0,0.45)", border: "1px solid rgba(0,170,255,0.2)",
-  borderRadius: "8px", padding: "16px",
+  background: "#0f1923", border: "1px solid rgba(120,170,210,0.18)",
+  borderRadius: "12px", padding: "18px",
 };
-const label = { fontSize: "10px", color: C.dim, letterSpacing: "2px", marginBottom: "10px", textTransform: "uppercase" };
+const label = { fontSize: "15px", color: C.dim, fontWeight: 600, marginBottom: "12px" };
 
 export default function App() {
   const [ticker, setTicker] = useState("");
@@ -80,23 +80,18 @@ export default function App() {
   };
 
   return (
-    <div style={{ minHeight: "100vh", background: C.bg, color: C.text, fontFamily: "'Courier New', monospace", position: "relative" }}>
-      <div style={{
-        position: "fixed", inset: 0, opacity: 0.03, pointerEvents: "none",
-        backgroundImage: "linear-gradient(#00aaff 1px, transparent 1px), linear-gradient(90deg, #00aaff 1px, transparent 1px)",
-        backgroundSize: "40px 40px",
-      }} />
+    <div style={{ minHeight: "100vh", background: C.bg, color: C.text, fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif", lineHeight: 1.5, position: "relative" }}>
 
       <div style={{ maxWidth: "980px", margin: "0 auto", padding: "24px 16px", position: "relative" }}>
         {/* Header */}
         <div style={{ textAlign: "center", marginBottom: "28px" }}>
-          <div style={{ fontSize: "11px", letterSpacing: "4px", color: C.accent }}>◉ IDX SUPPORT & RESISTANCE SCANNER ◉</div>
-          <h1 style={{ fontSize: "28px", fontWeight: 900, margin: "6px 0 0", letterSpacing: "2px", fontFamily: "Georgia, serif" }}>
+          <div style={{ fontSize: "13px", letterSpacing: "1px", color: C.accent }}>◉ IDX SUPPORT & RESISTANCE SCANNER ◉</div>
+          <h1 style={{ fontSize: "28px", fontWeight: 900, margin: "6px 0 0", letterSpacing: "1px", fontFamily: "Georgia, serif" }}>
             <span style={{ color: C.accent }}>STOCK</span><span style={{ color: C.white }}>BOT</span>
             <span style={{ color: C.accent, fontSize: "14px", marginLeft: "8px", verticalAlign: "middle" }}>BEI</span>
           </h1>
-          <p style={{ fontSize: "11px", color: C.dim, marginTop: "4px", letterSpacing: "1px" }}>
-            SCALPING · SWING · INVESTING — ZONA ENTRY & EXIT PER EMITEN
+          <p style={{ fontSize: "16px", color: C.dim, margin: "8px auto 0", maxWidth: "560px" }}>
+            Cari support & resistance saham BEI, lengkap dengan zona beli, stop loss, dan target jual untuk scalping, swing, dan investing.
           </p>
         </div>
 
@@ -109,32 +104,32 @@ export default function App() {
                 value={ticker}
                 onChange={(e) => setTicker(e.target.value.toUpperCase())}
                 onKeyDown={(e) => e.key === "Enter" && analyze()}
-                placeholder="Kode saham... (BBCA, TLKM, ANTM)"
+                placeholder="Ketik kode saham, mis. BBCA"
                 maxLength={6}
                 style={{
                   width: "100%", padding: "12px 12px 12px 28px", background: "rgba(0,0,0,0.4)",
                   border: "1px solid rgba(0,170,255,0.3)", borderRadius: "6px", color: C.white,
-                  fontSize: "16px", fontFamily: "inherit", letterSpacing: "2px", outline: "none",
+                  fontSize: "16px", fontFamily: "inherit", letterSpacing: "1px", outline: "none",
                 }}
               />
             </div>
             <button onClick={() => analyze()} disabled={loading} style={{
               padding: "12px 20px", background: "rgba(0,170,255,0.2)", border: "1px solid rgba(0,170,255,0.5)",
               borderRadius: "6px", color: C.accent, cursor: loading ? "wait" : "pointer", fontFamily: "inherit",
-              fontSize: "13px", letterSpacing: "1px", whiteSpace: "nowrap",
+              fontSize: "15px", letterSpacing: "1px", whiteSpace: "nowrap",
             }}>
-              {loading ? "SCANNING..." : "ANALISIS →"}
+              {loading ? "Menghitung..." : "Analisis"}
             </button>
           </div>
           <div style={{ marginTop: "12px", display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
-            <span style={{ fontSize: "10px", color: C.dim, marginRight: "4px" }}>POPULER:</span>
+            <span style={{ fontSize: "15px", color: C.dim, marginRight: "4px" }}>Populer:</span>
             {POPULAR_STOCKS.map((s) => (
               <Chip key={s} onClick={() => analyze(s)}>{s}</Chip>
             ))}
           </div>
           {history.length > 0 && (
             <div style={{ marginTop: "8px", display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
-              <span style={{ fontSize: "10px", color: C.dim, marginRight: "4px" }}>RIWAYAT:</span>
+              <span style={{ fontSize: "15px", color: C.dim, marginRight: "4px" }}>Terakhir dilihat:</span>
               {history.map((h) => (
                 <Chip key={h.ticker} onClick={() => analyze(h.ticker)}>
                   <span style={{ color: VERDICT_COLOR[h.verdict] || C.dim }}>●</span> {h.ticker}
@@ -144,17 +139,19 @@ export default function App() {
           )}
         </div>
 
+        {!data && !loading && !error && <Landing />}
+
         {loading && (
           <div style={{ ...card, textAlign: "center", padding: "40px" }}>
-            <div style={{ fontSize: "11px", color: C.accent, letterSpacing: "3px", animation: "blink 1s infinite" }}>◈ MENGHITUNG LEVEL...</div>
-            <div style={{ marginTop: "10px", fontSize: "10px", color: C.faint }}>
+            <div style={{ fontSize: "13px", color: C.accent, letterSpacing: "1px", animation: "blink 1s infinite" }}>Menghitung level support & resistance…</div>
+            <div style={{ marginTop: "10px", fontSize: "12px", color: C.faint }}>
               Candle 15m · harian · mingguan → swing point · pivot · volume profile · MA → zona konfluensi
             </div>
           </div>
         )}
 
         {error && (
-          <div style={{ padding: "16px", background: "rgba(255,68,102,0.1)", border: "1px solid rgba(255,68,102,0.3)", borderRadius: "8px", color: C.down, fontSize: "13px" }}>
+          <div style={{ padding: "16px", background: "rgba(255,68,102,0.1)", border: "1px solid rgba(255,68,102,0.3)", borderRadius: "8px", color: C.down, fontSize: "15px" }}>
             ⚠ {error}
           </div>
         )}
@@ -167,12 +164,12 @@ export default function App() {
             <StyleDetail plan={data.styles[active]} price={data.quote.price} />
             <AiCard ai={ai} state={aiState} active={active} />
             {data.meta.warnings.length > 0 && (
-              <div style={{ fontSize: "11px", color: C.warn }}>
+              <div style={{ fontSize: "13px", color: C.warn }}>
                 {data.meta.warnings.map((w) => <div key={w}>⚠ {w}</div>)}
               </div>
             )}
             <Method />
-            <div style={{ fontSize: "10px", color: C.faint, textAlign: "center", padding: "8px", lineHeight: 1.6 }}>
+            <div style={{ fontSize: "12px", color: C.faint, textAlign: "center", padding: "8px", lineHeight: 1.6 }}>
               ⚠ Bukan rekomendasi investasi. Level dihitung otomatis dari data historis dan bisa gagal ditembus/dipertahankan.
               Data TradingView & Yahoo bisa tertunda ±10–15 menit. Selalu pakai stop loss dan atur ukuran posisi.
             </div>
@@ -183,11 +180,18 @@ export default function App() {
       <style>{`
         @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.5} }
         * { box-sizing: border-box; }
-        body { margin: 0; padding: 0; background: ${C.bg}; }
+        body { margin: 0; padding: 0; background: ${C.bg}; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+        p, li { max-width: 72ch; }
         input::placeholder { color: ${C.faint}; }
         button:hover { filter: brightness(1.3); }
         .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 12px; }
         .grid2 > * { min-width: 0; }
+        .only-narrow { display: none !important; }
+        @media (max-width: 640px) {
+          .only-wide { display: none !important; }
+          .only-narrow { display: grid !important; }
+        }
+        .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; }
         .scroll-x { overflow-x: auto; }
         table { border-collapse: collapse; width: 100%; }
       `}</style>
@@ -199,7 +203,7 @@ function Chip({ children, onClick }) {
   return (
     <button onClick={onClick} style={{
       padding: "3px 10px", background: "rgba(0,170,255,0.07)", border: "1px solid rgba(0,170,255,0.15)",
-      borderRadius: "4px", color: "#5a8aaa", cursor: "pointer", fontSize: "11px", fontFamily: "inherit", letterSpacing: "1px",
+      borderRadius: "4px", color: "#5a8aaa", cursor: "pointer", fontSize: "13px", fontFamily: "inherit", letterSpacing: "1px",
     }}>{children}</button>
   );
 }
@@ -211,22 +215,22 @@ function QuoteCard({ data }) {
     <div style={{ ...card, display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "12px", alignItems: "center" }}>
       <div>
         <div style={{ display: "flex", alignItems: "baseline", gap: "10px" }}>
-          <span style={{ fontSize: "28px", fontWeight: 900, color: C.white, letterSpacing: "2px" }}>{data.ticker}</span>
-          <span style={{ fontSize: "12px", color: C.dim }}>IDX</span>
+          <span style={{ fontSize: "28px", fontWeight: 900, color: C.white, letterSpacing: "1px" }}>{data.ticker}</span>
+          <span style={{ fontSize: "14px", color: C.dim }}>IDX</span>
         </div>
-        <div style={{ fontSize: "13px", color: "#7a9aaa" }}>{data.name}</div>
-        <div style={{ fontSize: "11px", color: C.dim, marginTop: "6px", display: "flex", gap: "12px", flexWrap: "wrap" }}>
+        <div style={{ fontSize: "15px", color: "#7a9aaa" }}>{data.name}</div>
+        <div style={{ fontSize: "13px", color: C.dim, marginTop: "6px", display: "flex", gap: "12px", flexWrap: "wrap" }}>
           <span>O {rp(q.open)}</span><span>H {rp(q.high)}</span><span>L {rp(q.low)}</span>
           <span>VWAP {rp(q.vwap)}</span>
           <span>Vol {q.volumeRatio != null ? `${q.volumeRatio}x rata2` : "—"}</span>
         </div>
       </div>
-      <div style={{ textAlign: "right" }}>
+      <div style={{ textAlign: "right", marginLeft: "auto" }}>
         <div style={{ fontSize: "30px", fontWeight: 900, color: C.white }}>Rp {rp(q.price)}</div>
         <div style={{ fontSize: "14px", color: up ? C.up : C.down }}>
           {q.change != null ? `${up ? "+" : ""}${rp(q.change)} ` : ""}({signed(q.changePct)})
         </div>
-        <div style={{ fontSize: "10px", color: C.faint, marginTop: "4px" }}>
+        <div style={{ fontSize: "12px", color: C.faint, marginTop: "4px" }}>
           {new Date(data.timestamp).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" })} WIB
         </div>
       </div>
@@ -235,12 +239,12 @@ function QuoteCard({ data }) {
 }
 
 function SummaryTable({ data, active, onPick }) {
-  const th = { fontSize: "10px", color: C.dim, letterSpacing: "1px", textAlign: "left", padding: "6px 8px", fontWeight: "normal", whiteSpace: "nowrap" };
-  const td = { fontSize: "12px", padding: "8px", borderTop: "1px solid rgba(0,170,255,0.1)", whiteSpace: "nowrap" };
+  const th = { fontSize: "12px", color: C.dim, letterSpacing: "1px", textAlign: "left", padding: "6px 8px", fontWeight: "normal", whiteSpace: "nowrap" };
+  const td = { fontSize: "14px", padding: "8px", borderTop: "1px solid rgba(0,170,255,0.1)", whiteSpace: "nowrap" };
   return (
     <div style={card}>
       <div style={label}>Ringkasan rencana (beli di support)</div>
-      <div className="scroll-x">
+      <div className="scroll-x only-wide">
         <table>
           <thead>
             <tr>
@@ -267,6 +271,35 @@ function SummaryTable({ data, active, onPick }) {
           </tbody>
         </table>
       </div>
+      <div className="only-narrow" style={{ display: "grid", gap: "10px" }}>
+        {STYLES.map((k) => {
+          const s = data.styles[k];
+          const b = s.plans.buyOnWeakness;
+          const row = (name, val, color) => (
+            <div style={{ display: "flex", justifyContent: "space-between", gap: "8px", fontSize: "15px" }}>
+              <span style={{ color: C.dim }}>{name}</span>
+              <span style={{ color, fontWeight: 600 }}>{val}</span>
+            </div>
+          );
+          return (
+            <button key={k} onClick={() => onPick(k)} style={{
+              textAlign: "left", fontFamily: "inherit", cursor: "pointer", padding: "12px 14px", borderRadius: "10px",
+              background: active === k ? "rgba(51,187,255,0.1)" : "rgba(255,255,255,0.02)",
+              border: `1px solid ${active === k ? C.accent : "rgba(120,170,210,0.15)"}`, color: C.text,
+              display: "grid", gap: "4px",
+            }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: "4px" }}>
+                <span style={{ fontSize: "16px", fontWeight: 700, color: C.white }}>{s.label}</span>
+                <span style={{ fontSize: "13px", fontWeight: 700, color: VERDICT_COLOR[s.verdict] }}>{s.verdict}</span>
+              </div>
+              {row("Zona entry", range(b.entry), C.white)}
+              {row("Stop loss", rp(b.stopLoss), C.down)}
+              {row("TP1 / TP2", `${range(b.tp1)} / ${rp(b.tp2.high)}`, C.up)}
+              {row("Risk/reward", `1:${b.rr}`, b.rr >= s.minRR ? C.up : C.warn)}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -283,8 +316,8 @@ function StyleTabs({ active, onPick, styles }) {
             background: on ? "rgba(0,170,255,0.18)" : "rgba(0,0,0,0.4)",
             border: `1px solid ${on ? C.accent : "rgba(0,170,255,0.15)"}`, color: on ? C.white : C.dim,
           }}>
-            <div style={{ fontSize: "13px", fontWeight: "bold", letterSpacing: "1px" }}>{s.label.toUpperCase()}</div>
-            <div style={{ fontSize: "10px", marginTop: "3px", color: TREND_COLOR[s.trend] }}>{TREND_ICON[s.trend]} {s.trend}</div>
+            <div style={{ fontSize: "15px", fontWeight: "bold", letterSpacing: "1px" }}>{s.label.toUpperCase()}</div>
+            <div style={{ fontSize: "12px", marginTop: "3px", color: TREND_COLOR[s.trend] }}>{TREND_ICON[s.trend]} {s.trend}</div>
           </button>
         );
       })}
@@ -300,16 +333,16 @@ function StyleDetail({ plan, price }) {
         {/* Verdict + trend */}
         <div style={{ ...card, borderColor: `${vc}55` }}>
           <div style={label}>Status {plan.label} · TF {plan.timeframe}</div>
-          <div style={{ fontSize: "24px", fontWeight: 900, color: vc, letterSpacing: "2px" }}>{plan.verdict}</div>
-          <p style={{ fontSize: "12px", color: "#a8c0d0", lineHeight: 1.6, margin: "8px 0" }}>{plan.reason}</p>
-          <div style={{ fontSize: "11px", color: C.dim, marginBottom: "6px" }}>
+          <div style={{ fontSize: "24px", fontWeight: 900, color: vc, letterSpacing: "1px" }}>{plan.verdict}</div>
+          <p style={{ fontSize: "14px", color: "#a8c0d0", lineHeight: 1.6, margin: "8px 0" }}>{plan.reason}</p>
+          <div style={{ fontSize: "13px", color: C.dim, marginBottom: "6px" }}>
             Tren: <span style={{ color: TREND_COLOR[plan.trend] }}>{TREND_ICON[plan.trend]} {plan.trend}</span> (skor {plan.trendScore})
             · ATR {rp(plan.atr)}
           </div>
-          <ul style={{ margin: 0, paddingLeft: "16px", fontSize: "11px", color: "#7a9aaa", lineHeight: 1.6 }}>
+          <ul style={{ margin: 0, paddingLeft: "16px", fontSize: "13px", color: "#7a9aaa", lineHeight: 1.6 }}>
             {plan.trendNotes.map((n) => <li key={n}>{n}</li>)}
           </ul>
-          <div style={{ fontSize: "11px", color: C.dim, marginTop: "8px" }}>⏱ {plan.horizon}</div>
+          <div style={{ fontSize: "13px", color: C.dim, marginTop: "8px" }}>⏱ {plan.horizon}</div>
           {plan.context && <InvestContext ctx={plan.context} />}
         </div>
 
@@ -334,7 +367,7 @@ function StyleDetail({ plan, price }) {
         />
       </div>
       {plan.projected && (
-        <div style={{ fontSize: "11px", color: C.warn }}>
+        <div style={{ fontSize: "13px", color: C.warn }}>
           ⚠ Tidak ada resistance teruji yang cukup jauh di atas entry, jadi sebagian target dihitung dari proyeksi ATR (lihat sumber "Proyeksi ATR").
         </div>
       )}
@@ -356,7 +389,7 @@ function Ladder({ plan, price }) {
         z.price ? (
           <div key="price" style={{ display: "flex", alignItems: "center", gap: "8px", margin: "6px 0" }}>
             <div style={{ flex: 1, borderTop: `1px dashed ${C.accent}` }} />
-            <span style={{ fontSize: "12px", color: C.accent, fontWeight: "bold" }}>HARGA {rp(price)}</span>
+            <span style={{ fontSize: "14px", color: C.accent, fontWeight: "bold" }}>HARGA {rp(price)}</span>
             <div style={{ flex: 1, borderTop: `1px dashed ${C.accent}` }} />
           </div>
         ) : (
@@ -365,22 +398,22 @@ function Ladder({ plan, price }) {
             background: `${z.color}12`, borderLeft: `3px solid ${z.color}`,
           }}>
             <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-              <span style={{ fontSize: "11px", fontWeight: "bold", color: z.color, width: "24px" }}>{z.name}</span>
+              <span style={{ fontSize: "13px", fontWeight: "bold", color: z.color, width: "24px" }}>{z.name}</span>
               <span style={{ fontSize: "14px", fontWeight: 900, color: C.white }}>{range(z)}</span>
-              <span style={{ fontSize: "10px", color: C.dim, marginLeft: "auto" }}>{signed(z.distancePct)}</span>
+              <span style={{ fontSize: "12px", color: C.dim, marginLeft: "auto" }}>{signed(z.distancePct)}</span>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "4px" }}>
               <div style={{ width: "60px", height: "4px", background: "rgba(255,255,255,0.08)", borderRadius: "2px" }}>
                 <div style={{ width: `${Math.min(100, (z.strength / maxStrength) * 100)}%`, height: "100%", background: z.color, borderRadius: "2px" }} />
               </div>
-              <span style={{ fontSize: "10px", color: "#6a8a9a", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <span style={{ fontSize: "12px", color: "#6a8a9a", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {z.sources.slice(0, 3).join(" · ")}{z.sources.length > 3 ? ` +${z.sources.length - 3}` : ""}
               </span>
             </div>
           </div>
         )
       )}
-      <div style={{ fontSize: "10px", color: C.faint, marginTop: "6px" }}>Bar = kekuatan zona (jumlah & bobot level yang bertemu).</div>
+      <div style={{ fontSize: "12px", color: C.faint, marginTop: "6px" }}>Bar = kekuatan zona (jumlah & bobot level yang bertemu).</div>
     </div>
   );
 }
@@ -396,15 +429,15 @@ function PlanCard({ title, subtitle, plan, style, minRR }) {
   ];
   return (
     <div style={card}>
-      <div style={{ fontSize: "12px", fontWeight: "bold", color: C.white }}>{title}</div>
-      <div style={{ fontSize: "10px", color: C.dim, marginBottom: "10px" }}>{subtitle}</div>
+      <div style={{ fontSize: "14px", fontWeight: "bold", color: C.white }}>{title}</div>
+      <div style={{ fontSize: "12px", color: C.dim, marginBottom: "10px" }}>{subtitle}</div>
       {rows.map((r) => (
-        <div key={r.k} style={{ display: "flex", justifyContent: "space-between", gap: "8px", fontSize: "12px", padding: "4px 0", borderBottom: "1px solid rgba(0,170,255,0.06)" }}>
+        <div key={r.k} style={{ display: "flex", justifyContent: "space-between", gap: "8px", fontSize: "14px", padding: "4px 0", borderBottom: "1px solid rgba(0,170,255,0.06)" }}>
           <span style={{ color: C.dim }}>{r.k}</span>
           <span style={{ color: r.c, fontWeight: "bold", textAlign: "right" }}>{r.v}</span>
         </div>
       ))}
-      <div style={{ fontSize: "11px", color: "#7a9aaa", marginTop: "8px", lineHeight: 1.5 }}>{plan.note}</div>
+      <div style={{ fontSize: "13px", color: "#7a9aaa", marginTop: "8px", lineHeight: 1.5 }}>{plan.note}</div>
     </div>
   );
 }
@@ -420,8 +453,8 @@ function InvestContext({ ctx }) {
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(80px, 1fr))", gap: "6px", marginTop: "10px" }}>
       {items.map(([k, v]) => (
         <div key={k} style={{ background: "rgba(0,170,255,0.05)", borderRadius: "4px", padding: "6px", textAlign: "center" }}>
-          <div style={{ fontSize: "9px", color: C.dim }}>{k}</div>
-          <div style={{ fontSize: "12px", color: C.text, fontWeight: "bold" }}>{v}</div>
+          <div style={{ fontSize: "12px", color: C.dim }}>{k}</div>
+          <div style={{ fontSize: "14px", color: C.text, fontWeight: "bold" }}>{v}</div>
         </div>
       ))}
     </div>
@@ -432,10 +465,10 @@ function AiCard({ ai, state, active }) {
   return (
     <div style={{ ...card, background: "rgba(0,170,255,0.04)" }}>
       <div style={label}>◈ Narasi AI</div>
-      {state === "loading" && <div style={{ fontSize: "12px", color: C.dim, animation: "blink 1s infinite" }}>Menyusun narasi...</div>}
-      {state === "error" && <div style={{ fontSize: "12px", color: C.dim }}>{ai?.error || "Narasi AI tidak tersedia."} Level di atas tetap valid.</div>}
+      {state === "loading" && <div style={{ fontSize: "14px", color: C.dim, animation: "blink 1s infinite" }}>Menyusun narasi...</div>}
+      {state === "error" && <div style={{ fontSize: "14px", color: C.dim }}>{ai?.error || "Narasi AI tidak tersedia."} Level di atas tetap valid.</div>}
       {state === "done" && ai && (
-        <div style={{ fontSize: "13px", lineHeight: 1.7, color: "#a8c0d0" }}>
+        <div style={{ fontSize: "15px", lineHeight: 1.7, color: "#a8c0d0" }}>
           <p style={{ margin: "0 0 8px" }}>{ai.overall}</p>
           <p style={{ margin: 0 }}><b style={{ color: C.white }}>{active[0].toUpperCase() + active.slice(1)}:</b> {ai[active]}</p>
         </div>
@@ -446,7 +479,7 @@ function AiCard({ ai, state, active }) {
 
 function Method() {
   return (
-    <details style={{ ...card, fontSize: "11px", color: "#7a9aaa", lineHeight: 1.7 }}>
+    <details style={{ ...card, fontSize: "13px", color: "#7a9aaa", lineHeight: 1.7 }}>
       <summary style={{ cursor: "pointer", color: C.dim, letterSpacing: "1px" }}>CARA LEVEL DIHITUNG</summary>
       <ul style={{ paddingLeft: "18px", margin: "8px 0 0" }}>
         <li><b>Scalping</b>: candle 15 menit (±4 hari), pivot harian, high/low kemarin, VWAP, open/high/low hari ini. Satuan risiko = ATR 15m.</li>
@@ -456,5 +489,76 @@ function Method() {
         <li>Entry = zona support terdekat yang kuat. SL = di bawah zona dikurangi ATR. TP = resistance berikutnya dengan jarak minimum. Semua harga dibulatkan ke fraksi BEI.</li>
       </ul>
     </details>
+  );
+}
+
+function Landing() {
+  const styles = [
+    { name: "Scalping", color: "#ff9944", horizon: "Menit – jam", tf: "Grafik 15 menit",
+      text: "Masuk-keluar di hari yang sama. Level diambil dari pergerakan 4 hari terakhir, pivot harian, dan VWAP." },
+    { name: "Swing", color: C.accent, horizon: "3 hari – 4 minggu", tf: "Grafik harian",
+      text: "Menangkap satu gelombang naik. Level dari swing 6 bulan, pivot mingguan, MA20/MA50, dan high/low bulanan." },
+    { name: "Investing", color: C.up, horizon: "3 – 12 bulan+", tf: "Grafik mingguan",
+      text: "Akumulasi bertahap di area murah. Level dari swing 3 tahun, MA200, high/low 52 minggu, plus PER/PBV/ROE." },
+  ];
+  const steps = [
+    ["Ketik kode saham", "atau klik salah satu saham populer di atas."],
+    ["Lihat tabel ringkasan", "zona beli, stop loss, dan target untuk ketiga gaya sekaligus."],
+    ["Pilih gaya trading Anda", "untuk melihat tangga support/resistance dan dua rencana: beli saat turun atau beli saat tembus."],
+    ["Pasang antrean & stop loss", "sesuai angka. Jangan kejar harga jika status bilang tunggu."],
+  ];
+  const statuses = [
+    ["AREA BELI", "Harga di zona beli, R/R memadai."],
+    ["CICIL BERTAHAP", "Investing: beli bertahap di support kuat."],
+    ["TUNGGU KOREKSI", "Setup bagus, tunggu harga turun ke zona."],
+    ["TUNGGU BREAKOUT", "Lebih aman beli setelah tembus resistance."],
+    ["SPEKULATIF", "Pantulan cepat melawan tren, lot kecil."],
+    ["TUNGGU", "Tren turun, tunggu tanda pembalikan."],
+    ["R/R KURANG", "Ruang naik terlalu sempit dibanding risiko."],
+    ["HINDARI", "Tidak cocok untuk gaya ini."],
+  ];
+  const h2 = { fontSize: "18px", color: C.white, margin: "0 0 12px", fontWeight: 700 };
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "28px" }}>
+      <section>
+        <h2 style={h2}>Tiga gaya trading, tiga set level</h2>
+        <div className="grid3">
+          {styles.map((s) => (
+            <div key={s.name} style={{ ...card, borderTop: `3px solid ${s.color}` }}>
+              <div style={{ fontSize: "17px", fontWeight: 700, color: C.white }}>{s.name}</div>
+              <div style={{ fontSize: "13px", color: s.color, margin: "2px 0 8px" }}>{s.horizon} · {s.tf}</div>
+              <p style={{ fontSize: "15px", color: C.text, margin: 0 }}>{s.text}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section>
+        <h2 style={h2}>Cara memakai</h2>
+        <ol style={{ ...card, margin: 0, paddingLeft: "40px", display: "grid", gap: "10px" }}>
+          {steps.map(([t, d]) => (
+            <li key={t} style={{ fontSize: "15px", color: C.text }}>
+              <b style={{ color: C.white }}>{t}</b>, {d}
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <section>
+        <h2 style={h2}>Arti status</h2>
+        <div className="grid2" style={{ gap: "8px" }}>
+          {statuses.map(([k, d]) => (
+            <div key={k} style={{ display: "grid", alignContent: "start", gap: "2px", padding: "10px 14px", background: "#0f1923", borderRadius: "8px", borderLeft: `3px solid ${VERDICT_COLOR[k]}` }}>
+              <span style={{ fontSize: "13px", fontWeight: 700, color: VERDICT_COLOR[k] }}>{k}</span>
+              <span style={{ fontSize: "14px", color: C.text }}>{d}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <p style={{ fontSize: "13px", color: C.faint, textAlign: "center", margin: "0 auto" }}>
+        Bukan rekomendasi investasi. Semua level dihitung otomatis dari data historis dan bisa gagal.
+      </p>
+    </div>
   );
 }
