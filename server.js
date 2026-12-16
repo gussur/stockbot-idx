@@ -2,6 +2,9 @@ import express from 'express'
 import { existsSync } from 'fs'
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
+import Anthropic from '@anthropic-ai/sdk'
+import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
+import { z } from 'zod'
 import { analyzeTicker } from './lib/analysis.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -72,8 +75,19 @@ Aturan:
 - Jelaskan alasan level paling penting (konfluensi sumber), kondisi tren, dan apa yang harus dipantau (trigger batal/valid).
 - Bahasa Indonesia lugas, tiap bagian 2-3 kalimat. Tidak ada janji profit.
 
-Balas HANYA JSON tanpa markdown:
-{"overall":"...","scalping":"...","swing":"...","investing":"..."}`
+Isi field: overall (gambaran umum), scalping, swing, investing.`
+
+// Structured outputs: API menjamin respons sesuai skema ini
+const AiNarrative = z.object({
+  overall: z.string(),
+  scalping: z.string(),
+  swing: z.string(),
+  investing: z.string(),
+})
+
+const AI_MODEL = process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5'
+let anthropic = null
+const getClient = () => (anthropic ??= new Anthropic({ timeout: 90_000, maxRetries: 2 }))
 
 function compactForAI(d) {
   const style = s => ({
@@ -103,28 +117,37 @@ app.get('/ai/:ticker', async (req, res) => {
     const data = await getLevels(ticker)
     if (data.error) return res.status(404).json(data)
 
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({
-        model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
-        max_tokens: 1500,
-        system: AI_SYSTEM,
-        messages: [{ role: 'user', content: JSON.stringify(compactForAI(data)) }],
-      }),
-      signal: AbortSignal.timeout(60000),
+    const response = await getClient().beta.messages.parse({
+      model: AI_MODEL,
+      // Batas atas saja (yang ditagih hanya token terpakai). Model ini berpikir
+      // dulu secara default dan token berpikir ikut dihitung di sini; batas 1500
+      // sebelumnya membuat JSON terpotong.
+      max_tokens: 16000,
+      output_config: { effort: 'low', format: betaZodOutputFormat(AiNarrative) },
+      // Jika classifier keamanan menolak, API otomatis mengulang di model cadangan
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      system: AI_SYSTEM,
+      messages: [{ role: 'user', content: JSON.stringify(compactForAI(data)) }],
     })
-    const body = await response.json()
-    if (!response.ok) {
-      console.error('Anthropic error:', body?.error?.message)
-      return res.status(502).json({ error: `AI error: ${body?.error?.message || response.status}` })
+
+    if (response.stop_reason === 'refusal') {
+      console.error(`AI refusal ${ticker}:`, response.stop_details?.category)
+      return res.status(502).json({ error: 'AI menolak menyusun narasi untuk saham ini.' })
     }
-    const text = (body.content || []).filter(b => b.type === 'text').map(b => b.text).join('')
-    const match = text.match(/\{[\s\S]*\}/)
-    if (!match) return res.status(502).json({ error: 'Format respons AI tidak valid.' })
-    res.json(store(key, JSON.parse(match[0])))
+    if (response.stop_reason === 'max_tokens' || !response.parsed_output) {
+      console.error(`AI output tidak lengkap ${ticker}: stop_reason=${response.stop_reason}`, response.usage)
+      return res.status(502).json({ error: 'Narasi AI tidak lengkap. Coba lagi sebentar.' })
+    }
+    res.json(store(key, response.parsed_output))
   } catch (e) {
-    console.error(`Error AI ${ticker}:`, e.message)
+    console.error(`Error AI ${ticker}:`, e.status ?? '', e.message)
+    if (e instanceof Anthropic.AuthenticationError) {
+      return res.status(502).json({ error: 'API key Anthropic tidak valid.' })
+    }
+    if (e instanceof Anthropic.RateLimitError) {
+      return res.status(503).json({ error: 'Batas pemakaian AI tercapai. Coba lagi sebentar.' })
+    }
     res.status(502).json({ error: 'Gagal menghubungi server AI.' })
   }
 })
