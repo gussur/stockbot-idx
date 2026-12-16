@@ -1,505 +1,460 @@
 import { useState, useRef } from "react";
 
-const SYSTEM_PROMPT = `Kamu adalah analis saham profesional IDX (Bursa Efek Indonesia) yang spesialis intraday trading.
+const POPULAR_STOCKS = ["BBCA", "BBRI", "BMRI", "TLKM", "ASII", "ANTM", "BREN", "ADRO", "ICBP", "GOTO"];
+const STYLES = ["scalping", "swing", "investing"];
 
-Kamu akan diberikan data teknikal LENGKAP dan REAL dari TradingView untuk saham IDX.
-Gunakan SEMUA data yang tersedia untuk analisis yang akurat dan komprehensif.
+const C = {
+  bg: "#050a0f", text: "#c8d8e8", dim: "#4a6a7a", faint: "#2a4a5a", accent: "#00aaff",
+  up: "#00ff88", down: "#ff4466", warn: "#ffcc00", white: "#ffffff",
+};
 
-1. MOMENTUM: Tentukan momentum saat ini (BULLISH/BEARISH/SIDEWAYS) berdasarkan:
-   - RSI aktual (overbought >70, oversold <30) — data sudah tersedia, JANGAN estimasi
-   - MACD aktual (histogram positif/negatif, cross signal) — data sudah tersedia
-   - Posisi harga vs MA20 dan MA50
-   - Volume ratio vs rata-rata (>1.5x = volume tinggi, konfirmasi signal lebih kuat)
-   - Posisi harga di Bollinger Band (bb_position: 0%=lower band, 100%=upper band)
+const rp = (v) => (v == null || !Number.isFinite(v) ? "—" : v.toLocaleString("id-ID"));
+const range = (r) => (r ? (r.low === r.high ? rp(r.low) : `${rp(r.low)} – ${rp(r.high)}`) : "—");
+const signed = (v, suffix = "%") => (v == null ? "—" : `${v > 0 ? "+" : ""}${v}${suffix}`);
 
-2. SUPPORT & RESISTANCE:
-   - Gunakan high/low 1 bulan dan 52 minggu sebagai referensi utama
-   - Hitung pivot, R1, R2, S1, S2 dari data OHLC yang tersedia
-   - Bollinger Band upper/lower juga bisa jadi S/R dinamis
+const VERDICT_COLOR = {
+  "AREA BELI": C.up, "CICIL BERTAHAP": C.up, "TUNGGU KOREKSI": C.warn, "TUNGGU BREAKOUT": C.warn,
+  "SPEKULATIF": "#ff9944", "TUNGGU": "#ff9944", "R/R KURANG": C.down, "HINDARI": C.down,
+};
+const TREND_COLOR = { UPTREND: C.up, DOWNTREND: C.down, SIDEWAYS: C.warn };
+const TREND_ICON = { UPTREND: "▲", DOWNTREND: "▼", SIDEWAYS: "◆" };
 
-3. SINYAL INTRADAY:
-   - Sinyal: BUY / SELL / WAIT berdasarkan kombinasi indikator
-   - Entry price yang disarankan
-   - Target profit (TP) dan Stop loss (SL) berdasarkan ATR atau S/R terdekat
-   - Risk/Reward ratio minimal 1:2
-
-4. RINGKASAN: Narasi 2-3 kalimat berdasarkan data teknikal yang ada.
-
-PENTING: Data teknikal sudah tersedia lengkap. Jangan pernah menyebut "data terbatas" atau "estimasi RSI".
-Gunakan nilai aktual dari data yang diberikan.
-
-Respond HANYA dalam format JSON berikut tanpa markdown, tanpa backtick:
-{
-  "ticker": "KODE.JK",
-  "companyName": "Nama Perusahaan",
-  "lastPrice": 0000,
-  "priceChange": "+/-XX",
-  "priceChangePct": "+/-X.XX%",
-  "momentum": "BULLISH",
-  "momentumStrength": "KUAT",
-  "rsi": 00,
-  "macd": "BULLISH_CROSS",
-  "volume": "TINGGI",
-  "pivot": 0000,
-  "r1": 0000,
-  "r2": 0000,
-  "s1": 0000,
-  "s2": 0000,
-  "signal": "BUY",
-  "entry": 0000,
-  "tp": 0000,
-  "sl": 0000,
-  "rrRatio": "1:2",
-  "summary": "Narasi singkat kondisi saham...",
-  "lastUpdated": "HH:MM WIB"
-}`;
-
-const POPULAR_STOCKS = ["BBCA", "BBRI", "TLKM", "ASII", "BMRI", "GOTO", "BYAN", "UNVR", "ICBP", "ADRO"];
-
-// Helper: format nilai indikator — tampilkan "N/A" kalau null
-const fmt = (val, decimals = 2) =>
-  val != null ? (typeof val === "number" ? val.toFixed(decimals) : val) : "N/A";
+const card = {
+  background: "rgba(0,0,0,0.45)", border: "1px solid rgba(0,170,255,0.2)",
+  borderRadius: "8px", padding: "16px",
+};
+const label = { fontSize: "10px", color: C.dim, letterSpacing: "2px", marginBottom: "10px", textTransform: "uppercase" };
 
 export default function App() {
   const [ticker, setTicker] = useState("");
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState(null);
+  const [data, setData] = useState(null);
+  const [ai, setAi] = useState(null);
+  const [aiState, setAiState] = useState("idle");
   const [error, setError] = useState(null);
+  const [active, setActive] = useState("swing");
   const [history, setHistory] = useState([]);
-  const inputRef = useRef(null);
+  const reqId = useRef(0);
 
   const analyze = async (code) => {
     const stockCode = (code || ticker).toUpperCase().trim();
     if (!stockCode) return;
-
+    const id = ++reqId.current;
+    setTicker(stockCode);
     setLoading(true);
     setError(null);
-    setResult(null);
+    setData(null);
+    setAi(null);
+    setAiState("idle");
 
     try {
-      // ─── Fetch paralel: harga dasar + indikator teknikal ───────────────────
-      const [stockRes, enrichedRes] = await Promise.all([
-        fetch(`/stock/${stockCode}`),
-        fetch(`/enriched/${stockCode}`)
-      ]);
-
-      const stockData  = await stockRes.json();
-      const enriched   = await enrichedRes.json();
-      const q          = stockData.quote;
-
-      // ─── Cek apakah enriched berhasil ──────────────────────────────────────
-      const hasEnriched = enriched && !enriched.error;
-
-      // ─── Volume interpretation ──────────────────────────────────────────────
-      let volumeLabel = "N/A";
-      if (hasEnriched && enriched.volume_ratio != null) {
-        volumeLabel = enriched.volume_ratio >= 1.5
-          ? `TINGGI (${enriched.volume_ratio}x rata-rata)`
-          : enriched.volume_ratio >= 0.8
-          ? `NORMAL (${enriched.volume_ratio}x rata-rata)`
-          : `RENDAH (${enriched.volume_ratio}x rata-rata)`;
-      }
-
-      // ─── MACD interpretation ────────────────────────────────────────────────
-      let macdLabel = "N/A";
-      if (hasEnriched && enriched.macd != null && enriched.macd_signal != null) {
-        const hist = enriched.macd_hist;
-        macdLabel = hist > 0
-          ? `BULLISH (hist: +${fmt(hist)})`
-          : hist < 0
-          ? `BEARISH (hist: ${fmt(hist)})`
-          : "NEUTRAL";
-      }
-
-      // ─── Stochastic interpretation ──────────────────────────────────────────
-      let stochLabel = "N/A";
-      if (hasEnriched && enriched.stoch_k != null) {
-        const k = enriched.stoch_k;
-        stochLabel = k > 80
-          ? `OVERBOUGHT (K:${fmt(k, 1)})`
-          : k < 20
-          ? `OVERSOLD (K:${fmt(k, 1)})`
-          : `NEUTRAL (K:${fmt(k, 1)})`;
-      }
-
-      // ─── Bollinger Band interpretation ─────────────────────────────────────
-      let bbLabel = "N/A";
-      if (hasEnriched && enriched.bb_position != null) {
-        const pos = enriched.bb_position;
-        bbLabel = pos >= 80
-          ? `MENDEKATI UPPER BAND (${pos}%)`
-          : pos <= 20
-          ? `MENDEKATI LOWER BAND (${pos}%)`
-          : `TENGAH BAND (${pos}%)`;
-      }
-
-      // ─── MA trend ──────────────────────────────────────────────────────────
-      let maLabel = "N/A";
-      if (hasEnriched && enriched.ma_cross) {
-        const priceVsMa20 = enriched.close > enriched.sma20 ? "di atas" : "di bawah";
-        const priceVsMa50 = enriched.close > enriched.sma50 ? "di atas" : "di bawah";
-        maLabel = `SMA20: ${fmt(enriched.sma20, 0)} | SMA50: ${fmt(enriched.sma50, 0)} | Harga ${priceVsMa20} MA20 dan ${priceVsMa50} MA50 | Cross: ${enriched.ma_cross.toUpperCase()}`;
-      }
-
-      // ─── Susun prompt ke Claude ─────────────────────────────────────────────
-      const prompt = `Analisis saham ${stockCode} (${q.longName || stockCode}) di IDX berdasarkan data teknikal real berikut:
-
-=== DATA HARGA ===
-- Harga saat ini : ${q.regularMarketPrice}
-- Open hari ini  : ${hasEnriched ? fmt(enriched.open, 0) : "N/A"}
-- High hari ini  : ${hasEnriched ? fmt(enriched.high, 0) : "N/A"}
-- Low hari ini   : ${hasEnriched ? fmt(enriched.low, 0) : "N/A"}
-- Perubahan      : ${q.changePercent >= 0 ? "+" : ""}${fmt(q.changePercent)}%
-
-=== INDIKATOR TEKNIKAL ===
-- RSI (14)       : ${hasEnriched ? fmt(enriched.rsi, 1) : "N/A"}${enriched.rsi > 70 ? " ⚠ OVERBOUGHT" : enriched.rsi < 30 ? " ⚠ OVERSOLD" : ""}
-- MACD           : ${macdLabel}
-- Stochastic     : ${stochLabel}
-- Bollinger Band : ${bbLabel}  (Upper: ${fmt(enriched.bb_upper, 0)} | Lower: ${fmt(enriched.bb_lower, 0)} | Width: ${fmt(enriched.bb_width, 0)})
-- Moving Average : ${maLabel}
-- ATR            : ${hasEnriched ? fmt(enriched.atr, 0) : "N/A"} (volatilitas harian)
-
-=== VOLUME ===
-- Volume hari ini  : ${hasEnriched ? enriched.volume?.toLocaleString("id-ID") : "N/A"}
-- Rata-rata 30 hari: ${hasEnriched ? enriched.avg_volume_30d?.toLocaleString("id-ID") : "N/A"}
-- Rata-rata 10 hari: ${hasEnriched ? enriched.avg_volume_10d?.toLocaleString("id-ID") : "N/A"}
-- Volume ratio     : ${volumeLabel}
-
-=== RANGE REFERENSI ===
-- High 1 bulan   : ${hasEnriched ? fmt(enriched.high_1m, 0) : "N/A"}
-- Low 1 bulan    : ${hasEnriched ? fmt(enriched.low_1m, 0) : "N/A"}
-- High 52 minggu : ${hasEnriched ? fmt(enriched.high_52w, 0) : "N/A"}
-- Low 52 minggu  : ${hasEnriched ? fmt(enriched.low_52w, 0) : "N/A"}
-- Perubahan 1 bln: ${hasEnriched ? fmt(enriched.change_1m) : "N/A"}%
-- Perubahan 3 bln: ${hasEnriched ? fmt(enriched.change_3m) : "N/A"}%
-
-Semua data di atas adalah nilai AKTUAL dari TradingView. Gunakan data ini untuk analisis komprehensif.
-Jawab HANYA dalam format JSON yang diminta.`;
-
-      // ─── Kirim ke Claude ────────────────────────────────────────────────────
-      const response = await fetch("/api/v1/messages", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: "claude-sonnet-4-5",
-          max_tokens: 1000,
-          system: SYSTEM_PROMPT,
-          messages: [{ role: "user", content: prompt }],
-        }),
-      });
-
-      const data = await response.json();
-
-      if (!data.content) {
-        console.error("API error:", JSON.stringify(data.error));
-        setError("API error: " + (data.error?.message || "Unknown error"));
+      const res = await fetch(`/levels/${encodeURIComponent(stockCode)}`);
+      const json = await res.json();
+      if (id !== reqId.current) return;
+      if (!res.ok || json.error) {
+        setError(json.error || "Gagal mengambil data.");
         return;
       }
-
-      const fullText = data.content
-        .filter((b) => b.type === "text")
-        .map((b) => b.text)
-        .join("");
-
-      const jsonMatch = fullText.match(/\{[\s\S]*\}/);
-      if (!jsonMatch) throw new Error("Format respons tidak valid");
-
-      const parsed = JSON.parse(jsonMatch[0]);
-      setResult(parsed);
+      setData(json);
       setHistory((prev) => [
-        {
-          ticker: stockCode,
-          time: new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }),
-          signal: parsed.signal,
-          momentum: parsed.momentum,
-        },
-        ...prev.slice(0, 4),
+        { ticker: json.ticker, verdict: json.styles.swing.verdict },
+        ...prev.filter((h) => h.ticker !== json.ticker).slice(0, 5),
       ]);
+
+      // Narasi AI dimuat terpisah agar level langsung tampil
+      setAiState("loading");
+      fetch(`/ai/${encodeURIComponent(stockCode)}`)
+        .then((r) => r.json())
+        .then((a) => {
+          if (id !== reqId.current) return;
+          if (a.error) { setAiState("error"); setAi({ error: a.error }); }
+          else { setAi(a); setAiState("done"); }
+        })
+        .catch(() => id === reqId.current && setAiState("error"));
     } catch (e) {
-      setError("Gagal menganalisis saham. Pastikan kode saham benar (contoh: BBCA, TLKM) dan API key sudah diset.");
+      if (id === reqId.current) setError("Gagal terhubung ke server. Periksa koneksi lalu coba lagi.");
       console.error(e);
     } finally {
-      setLoading(false);
+      if (id === reqId.current) setLoading(false);
     }
   };
 
-  const momentumColor = (m) => m === "BULLISH" ? "#00ff88" : m === "BEARISH" ? "#ff4466" : "#ffcc00";
-  const signalColor   = (s) => s === "BUY"     ? "#00ff88" : s === "SELL"    ? "#ff4466" : "#ffcc00";
-  const signalBg      = (s) => s === "BUY"     ? "rgba(0,255,136,0.1)" : s === "SELL" ? "rgba(255,68,102,0.1)" : "rgba(255,204,0,0.1)";
-
   return (
-    <div style={{
-      minHeight: "100vh",
-      background: "#050a0f",
-      color: "#c8d8e8",
-      fontFamily: "'Courier New', monospace",
-      padding: "0",
-      position: "relative",
-      overflow: "hidden"
-    }}>
-      {/* Grid background */}
+    <div style={{ minHeight: "100vh", background: C.bg, color: C.text, fontFamily: "'Courier New', monospace", position: "relative" }}>
       <div style={{
-        position: "fixed", inset: 0, opacity: 0.03,
+        position: "fixed", inset: 0, opacity: 0.03, pointerEvents: "none",
         backgroundImage: "linear-gradient(#00aaff 1px, transparent 1px), linear-gradient(90deg, #00aaff 1px, transparent 1px)",
-        backgroundSize: "40px 40px", pointerEvents: "none"
+        backgroundSize: "40px 40px",
       }} />
 
-      {/* Glow top */}
-      <div style={{
-        position: "fixed", top: 0, left: "50%", transform: "translateX(-50%)",
-        width: "600px", height: "200px",
-        background: "radial-gradient(ellipse, rgba(0,170,255,0.08) 0%, transparent 70%)",
-        pointerEvents: "none"
-      }} />
-
-      <div style={{ maxWidth: "900px", margin: "0 auto", padding: "24px 16px" }}>
+      <div style={{ maxWidth: "980px", margin: "0 auto", padding: "24px 16px", position: "relative" }}>
         {/* Header */}
-        <div style={{ textAlign: "center", marginBottom: "32px" }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", marginBottom: "6px" }}>
-            <div style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#00ff88", boxShadow: "0 0 8px #00ff88", animation: "pulse 2s infinite" }} />
-            <span style={{ fontSize: "11px", letterSpacing: "4px", color: "#00aaff", textTransform: "uppercase" }}>IDX INTRADAY SCANNER</span>
-            <div style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#00ff88", boxShadow: "0 0 8px #00ff88", animation: "pulse 2s infinite" }} />
-          </div>
-          <h1 style={{ fontSize: "28px", fontWeight: "900", margin: 0, letterSpacing: "2px", fontFamily: "Georgia, serif" }}>
-            <span style={{ color: "#00aaff" }}>STOCK</span>
-            <span style={{ color: "#ffffff" }}>BOT</span>
-            <span style={{ color: "#00aaff", fontSize: "14px", marginLeft: "8px", verticalAlign: "middle" }}>BEI</span>
+        <div style={{ textAlign: "center", marginBottom: "28px" }}>
+          <div style={{ fontSize: "11px", letterSpacing: "4px", color: C.accent }}>◉ IDX SUPPORT & RESISTANCE SCANNER ◉</div>
+          <h1 style={{ fontSize: "28px", fontWeight: 900, margin: "6px 0 0", letterSpacing: "2px", fontFamily: "Georgia, serif" }}>
+            <span style={{ color: C.accent }}>STOCK</span><span style={{ color: C.white }}>BOT</span>
+            <span style={{ color: C.accent, fontSize: "14px", marginLeft: "8px", verticalAlign: "middle" }}>BEI</span>
           </h1>
-          <p style={{ fontSize: "11px", color: "#4a6a7a", marginTop: "4px", letterSpacing: "1px" }}>MOMENTUM · SUPPORT · RESISTANCE · SINYAL INTRADAY</p>
+          <p style={{ fontSize: "11px", color: C.dim, marginTop: "4px", letterSpacing: "1px" }}>
+            SCALPING · SWING · INVESTING — ZONA ENTRY & EXIT PER EMITEN
+          </p>
         </div>
 
         {/* Search */}
-        <div style={{
-          background: "rgba(0,170,255,0.05)",
-          border: "1px solid rgba(0,170,255,0.2)",
-          borderRadius: "8px",
-          padding: "20px",
-          marginBottom: "20px"
-        }}>
+        <div style={{ ...card, background: "rgba(0,170,255,0.05)", marginBottom: "20px" }}>
           <div style={{ display: "flex", gap: "10px" }}>
             <div style={{ flex: 1, position: "relative" }}>
-              <span style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: "#00aaff", fontSize: "14px" }}>$</span>
+              <span style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: C.accent }}>$</span>
               <input
-                ref={inputRef}
                 value={ticker}
-                onChange={e => setTicker(e.target.value.toUpperCase())}
-                onKeyDown={e => e.key === "Enter" && analyze()}
-                placeholder="Kode saham... (BBCA, TLKM, BBRI)"
+                onChange={(e) => setTicker(e.target.value.toUpperCase())}
+                onKeyDown={(e) => e.key === "Enter" && analyze()}
+                placeholder="Kode saham... (BBCA, TLKM, ANTM)"
+                maxLength={6}
                 style={{
-                  width: "100%", padding: "12px 12px 12px 28px",
-                  background: "rgba(0,0,0,0.4)", border: "1px solid rgba(0,170,255,0.3)",
-                  borderRadius: "6px", color: "#ffffff", fontSize: "16px",
-                  fontFamily: "inherit", letterSpacing: "2px", outline: "none",
-                  boxSizing: "border-box"
+                  width: "100%", padding: "12px 12px 12px 28px", background: "rgba(0,0,0,0.4)",
+                  border: "1px solid rgba(0,170,255,0.3)", borderRadius: "6px", color: C.white,
+                  fontSize: "16px", fontFamily: "inherit", letterSpacing: "2px", outline: "none",
                 }}
               />
             </div>
-            <button
-              onClick={() => analyze()}
-              disabled={loading}
-              style={{
-                padding: "12px 24px", background: loading ? "rgba(0,170,255,0.1)" : "rgba(0,170,255,0.2)",
-                border: "1px solid rgba(0,170,255,0.5)", borderRadius: "6px",
-                color: "#00aaff", cursor: loading ? "not-allowed" : "pointer",
-                fontFamily: "inherit", fontSize: "13px", letterSpacing: "1px",
-                transition: "all 0.2s", whiteSpace: "nowrap"
-              }}
-            >
+            <button onClick={() => analyze()} disabled={loading} style={{
+              padding: "12px 20px", background: "rgba(0,170,255,0.2)", border: "1px solid rgba(0,170,255,0.5)",
+              borderRadius: "6px", color: C.accent, cursor: loading ? "wait" : "pointer", fontFamily: "inherit",
+              fontSize: "13px", letterSpacing: "1px", whiteSpace: "nowrap",
+            }}>
               {loading ? "SCANNING..." : "ANALISIS →"}
             </button>
           </div>
-
-          {/* Popular stocks */}
-          <div style={{ marginTop: "12px", display: "flex", flexWrap: "wrap", gap: "6px" }}>
-            <span style={{ fontSize: "10px", color: "#4a6a7a", marginRight: "4px", lineHeight: "24px" }}>POPULER:</span>
-            {POPULAR_STOCKS.map(s => (
-              <button key={s} onClick={() => { setTicker(s); analyze(s); }}
-                style={{
-                  padding: "3px 10px", background: "rgba(0,170,255,0.07)",
-                  border: "1px solid rgba(0,170,255,0.15)", borderRadius: "4px",
-                  color: "#5a8aaa", cursor: "pointer", fontSize: "11px",
-                  fontFamily: "inherit", letterSpacing: "1px", transition: "all 0.15s"
-                }}>
-                {s}
-              </button>
+          <div style={{ marginTop: "12px", display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
+            <span style={{ fontSize: "10px", color: C.dim, marginRight: "4px" }}>POPULER:</span>
+            {POPULAR_STOCKS.map((s) => (
+              <Chip key={s} onClick={() => analyze(s)}>{s}</Chip>
             ))}
           </div>
+          {history.length > 0 && (
+            <div style={{ marginTop: "8px", display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
+              <span style={{ fontSize: "10px", color: C.dim, marginRight: "4px" }}>RIWAYAT:</span>
+              {history.map((h) => (
+                <Chip key={h.ticker} onClick={() => analyze(h.ticker)}>
+                  <span style={{ color: VERDICT_COLOR[h.verdict] || C.dim }}>●</span> {h.ticker}
+                </Chip>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* Loading */}
         {loading && (
-          <div style={{ textAlign: "center", padding: "48px", border: "1px solid rgba(0,170,255,0.1)", borderRadius: "8px" }}>
-            <div style={{ fontSize: "11px", color: "#00aaff", letterSpacing: "3px", animation: "blink 1s infinite" }}>
-              ◈ MENGAMBIL DATA PASAR...
+          <div style={{ ...card, textAlign: "center", padding: "40px" }}>
+            <div style={{ fontSize: "11px", color: C.accent, letterSpacing: "3px", animation: "blink 1s infinite" }}>◈ MENGHITUNG LEVEL...</div>
+            <div style={{ marginTop: "10px", fontSize: "10px", color: C.faint }}>
+              Candle 15m · harian · mingguan → swing point · pivot · volume profile · MA → zona konfluensi
             </div>
-            <div style={{ marginTop: "12px", fontSize: "10px", color: "#2a4a5a" }}>Fetching live price · Loading RSI/MACD/MA · Calculating S/R levels</div>
           </div>
         )}
 
-        {/* Error */}
         {error && (
-          <div style={{ padding: "16px", background: "rgba(255,68,102,0.1)", border: "1px solid rgba(255,68,102,0.3)", borderRadius: "8px", color: "#ff4466", fontSize: "13px" }}>
+          <div style={{ padding: "16px", background: "rgba(255,68,102,0.1)", border: "1px solid rgba(255,68,102,0.3)", borderRadius: "8px", color: C.down, fontSize: "13px" }}>
             ⚠ {error}
           </div>
         )}
 
-        {/* Result */}
-        {result && !loading && (
-          <div style={{ display: "grid", gap: "12px" }}>
-            {/* Header card */}
-            <div style={{
-              background: "rgba(0,0,0,0.5)", border: "1px solid rgba(0,170,255,0.25)",
-              borderRadius: "8px", padding: "20px",
-              display: "grid", gridTemplateColumns: "1fr auto", gap: "16px", alignItems: "center"
-            }}>
-              <div>
-                <div style={{ display: "flex", alignItems: "baseline", gap: "12px" }}>
-                  <span style={{ fontSize: "28px", fontWeight: "900", color: "#ffffff", letterSpacing: "2px" }}>{result.ticker?.replace(".JK", "")}</span>
-                  <span style={{ fontSize: "12px", color: "#4a6a7a" }}>.JK · IDX</span>
-                </div>
-                <div style={{ fontSize: "13px", color: "#7a9aaa", marginTop: "2px" }}>{result.companyName}</div>
+        {data && !loading && (
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "14px" }}>
+            <QuoteCard data={data} />
+            <SummaryTable data={data} active={active} onPick={setActive} />
+            <StyleTabs active={active} onPick={setActive} styles={data.styles} />
+            <StyleDetail plan={data.styles[active]} price={data.quote.price} />
+            <AiCard ai={ai} state={aiState} active={active} />
+            {data.meta.warnings.length > 0 && (
+              <div style={{ fontSize: "11px", color: C.warn }}>
+                {data.meta.warnings.map((w) => <div key={w}>⚠ {w}</div>)}
               </div>
-              <div style={{ textAlign: "right" }}>
-                <div style={{ fontSize: "32px", fontWeight: "900", color: "#ffffff" }}>
-                  Rp {result.lastPrice?.toLocaleString("id-ID")}
-                </div>
-                <div style={{ fontSize: "14px", color: result.priceChange?.startsWith("+") ? "#00ff88" : "#ff4466" }}>
-                  {result.priceChange} ({result.priceChangePct})
-                </div>
-                <div style={{ fontSize: "10px", color: "#2a4a5a", marginTop: "4px" }}>Update: {result.lastUpdated}</div>
-              </div>
-            </div>
-
-            {/* Momentum + Signal row */}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-              {/* Momentum */}
-              <div style={{
-                background: "rgba(0,0,0,0.4)", border: `1px solid ${momentumColor(result.momentum)}40`,
-                borderRadius: "8px", padding: "16px"
-              }}>
-                <div style={{ fontSize: "10px", color: "#4a6a7a", letterSpacing: "2px", marginBottom: "8px" }}>MOMENTUM</div>
-                <div style={{ fontSize: "24px", fontWeight: "900", color: momentumColor(result.momentum) }}>
-                  {result.momentum === "BULLISH" ? "▲" : result.momentum === "BEARISH" ? "▼" : "◆"} {result.momentum}
-                </div>
-                <div style={{ fontSize: "12px", color: "#5a7a8a", marginTop: "4px" }}>
-                  Kekuatan: <span style={{ color: momentumColor(result.momentum) }}>{result.momentumStrength}</span>
-                </div>
-                <div style={{ marginTop: "12px", display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px" }}>
-                  {[
-                    { label: "RSI", value: result.rsi },
-                    { label: "MACD", value: result.macd?.replace("_CROSS", "✓").replace("NEUTRAL", "—") },
-                    { label: "VOL", value: result.volume }
-                  ].map(item => (
-                    <div key={item.label} style={{ background: "rgba(0,170,255,0.05)", borderRadius: "4px", padding: "8px", textAlign: "center" }}>
-                      <div style={{ fontSize: "9px", color: "#4a6a7a", letterSpacing: "1px" }}>{item.label}</div>
-                      <div style={{ fontSize: "11px", color: "#c8d8e8", marginTop: "2px", fontWeight: "bold" }}>{item.value}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Signal */}
-              <div style={{
-                background: signalBg(result.signal),
-                border: `1px solid ${signalColor(result.signal)}40`,
-                borderRadius: "8px", padding: "16px"
-              }}>
-                <div style={{ fontSize: "10px", color: "#4a6a7a", letterSpacing: "2px", marginBottom: "8px" }}>SINYAL INTRADAY</div>
-                <div style={{ fontSize: "32px", fontWeight: "900", color: signalColor(result.signal), letterSpacing: "4px" }}>
-                  {result.signal === "BUY" ? "⬆" : result.signal === "SELL" ? "⬇" : "⏸"} {result.signal}
-                </div>
-                <div style={{ marginTop: "12px", display: "grid", gap: "6px" }}>
-                  {[
-                    { label: "ENTRY",      value: `Rp ${result.entry?.toLocaleString("id-ID")}`, color: "#c8d8e8" },
-                    { label: "TARGET (TP)", value: `Rp ${result.tp?.toLocaleString("id-ID")}`,   color: "#00ff88" },
-                    { label: "STOP LOSS",  value: `Rp ${result.sl?.toLocaleString("id-ID")}`,    color: "#ff4466" },
-                    { label: "R/R RATIO",  value: result.rrRatio,                                 color: "#ffcc00" },
-                  ].map(item => (
-                    <div key={item.label} style={{ display: "flex", justifyContent: "space-between", fontSize: "12px" }}>
-                      <span style={{ color: "#4a6a7a" }}>{item.label}</span>
-                      <span style={{ color: item.color, fontWeight: "bold" }}>{item.value}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Support & Resistance */}
-            <div style={{ background: "rgba(0,0,0,0.4)", border: "1px solid rgba(0,170,255,0.2)", borderRadius: "8px", padding: "16px" }}>
-              <div style={{ fontSize: "10px", color: "#4a6a7a", letterSpacing: "2px", marginBottom: "14px" }}>SUPPORT & RESISTANCE</div>
-              {[
-                { label: "R2",    value: result.r2,    color: "#ff4466", bg: "rgba(255,68,102,0.15)" },
-                { label: "R1",    value: result.r1,    color: "#ff8866", bg: "rgba(255,136,102,0.1)" },
-                { label: "PIVOT", value: result.pivot, color: "#ffcc00", bg: "rgba(255,204,0,0.1)" },
-                { label: "S1",    value: result.s1,    color: "#88cc44", bg: "rgba(136,204,68,0.1)" },
-                { label: "S2",    value: result.s2,    color: "#00ff88", bg: "rgba(0,255,136,0.15)" },
-              ].map(item => (
-                <div key={item.label} style={{
-                  display: "flex", alignItems: "center", gap: "12px",
-                  padding: "8px 12px", marginBottom: "4px",
-                  background: item.bg, borderRadius: "6px",
-                  borderLeft: `3px solid ${item.color}`
-                }}>
-                  <span style={{ fontSize: "11px", fontWeight: "bold", color: item.color, width: "40px", letterSpacing: "1px" }}>{item.label}</span>
-                  <span style={{ fontSize: "15px", fontWeight: "900", color: "#ffffff" }}>Rp {item.value?.toLocaleString("id-ID")}</span>
-                  {result.lastPrice && item.value && (
-                    <span style={{ fontSize: "10px", color: "#4a6a7a", marginLeft: "auto" }}>
-                      {item.value > result.lastPrice
-                        ? `+${(((item.value - result.lastPrice) / result.lastPrice) * 100).toFixed(1)}%`
-                        : `${(((item.value - result.lastPrice) / result.lastPrice) * 100).toFixed(1)}%`}
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            {/* Summary */}
-            <div style={{
-              background: "rgba(0,170,255,0.04)", border: "1px solid rgba(0,170,255,0.15)",
-              borderRadius: "8px", padding: "16px"
-            }}>
-              <div style={{ fontSize: "10px", color: "#4a6a7a", letterSpacing: "2px", marginBottom: "8px" }}>◈ ANALISIS AI</div>
-              <p style={{ margin: 0, fontSize: "13px", lineHeight: "1.7", color: "#a8c0d0" }}>{result.summary}</p>
-            </div>
-
-            {/* Disclaimer */}
-            <div style={{ fontSize: "10px", color: "#2a3a4a", textAlign: "center", padding: "8px" }}>
-              ⚠ Disclaimer: Analisis ini bersifat informatif, bukan rekomendasi investasi. Selalu lakukan riset mandiri dan pertimbangkan risiko sebelum trading.
-            </div>
-          </div>
-        )}
-
-        {/* History */}
-        {history.length > 0 && (
-          <div style={{ marginTop: "20px", borderTop: "1px solid rgba(0,170,255,0.1)", paddingTop: "16px" }}>
-            <div style={{ fontSize: "10px", color: "#2a4a5a", letterSpacing: "2px", marginBottom: "10px" }}>RIWAYAT SCAN</div>
-            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-              {history.map((h, i) => (
-                <button key={i} onClick={() => { setTicker(h.ticker); analyze(h.ticker); }}
-                  style={{
-                    padding: "5px 12px", background: "rgba(0,0,0,0.4)",
-                    border: "1px solid rgba(0,170,255,0.15)", borderRadius: "4px",
-                    color: "#4a6a7a", cursor: "pointer", fontSize: "11px", fontFamily: "inherit",
-                    display: "flex", gap: "8px", alignItems: "center"
-                  }}>
-                  <span style={{ color: signalColor(h.signal) }}>●</span>
-                  <span style={{ color: "#c8d8e8" }}>{h.ticker}</span>
-                  <span style={{ color: "#2a4a5a" }}>{h.time}</span>
-                </button>
-              ))}
+            )}
+            <Method />
+            <div style={{ fontSize: "10px", color: C.faint, textAlign: "center", padding: "8px", lineHeight: 1.6 }}>
+              ⚠ Bukan rekomendasi investasi. Level dihitung otomatis dari data historis dan bisa gagal ditembus/dipertahankan.
+              Data TradingView & Yahoo bisa tertunda ±10–15 menit. Selalu pakai stop loss dan atur ukuran posisi.
             </div>
           </div>
         )}
       </div>
 
       <style>{`
-        @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
         @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.5} }
         * { box-sizing: border-box; }
-        body { margin: 0; padding: 0; }
-        input::placeholder { color: #2a4a5a; }
+        body { margin: 0; padding: 0; background: ${C.bg}; }
+        input::placeholder { color: ${C.faint}; }
         button:hover { filter: brightness(1.3); }
+        .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 12px; }
+        .grid2 > * { min-width: 0; }
+        .scroll-x { overflow-x: auto; }
+        table { border-collapse: collapse; width: 100%; }
       `}</style>
     </div>
+  );
+}
+
+function Chip({ children, onClick }) {
+  return (
+    <button onClick={onClick} style={{
+      padding: "3px 10px", background: "rgba(0,170,255,0.07)", border: "1px solid rgba(0,170,255,0.15)",
+      borderRadius: "4px", color: "#5a8aaa", cursor: "pointer", fontSize: "11px", fontFamily: "inherit", letterSpacing: "1px",
+    }}>{children}</button>
+  );
+}
+
+function QuoteCard({ data }) {
+  const q = data.quote;
+  const up = (q.changePct ?? 0) >= 0;
+  return (
+    <div style={{ ...card, display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "12px", alignItems: "center" }}>
+      <div>
+        <div style={{ display: "flex", alignItems: "baseline", gap: "10px" }}>
+          <span style={{ fontSize: "28px", fontWeight: 900, color: C.white, letterSpacing: "2px" }}>{data.ticker}</span>
+          <span style={{ fontSize: "12px", color: C.dim }}>IDX</span>
+        </div>
+        <div style={{ fontSize: "13px", color: "#7a9aaa" }}>{data.name}</div>
+        <div style={{ fontSize: "11px", color: C.dim, marginTop: "6px", display: "flex", gap: "12px", flexWrap: "wrap" }}>
+          <span>O {rp(q.open)}</span><span>H {rp(q.high)}</span><span>L {rp(q.low)}</span>
+          <span>VWAP {rp(q.vwap)}</span>
+          <span>Vol {q.volumeRatio != null ? `${q.volumeRatio}x rata2` : "—"}</span>
+        </div>
+      </div>
+      <div style={{ textAlign: "right" }}>
+        <div style={{ fontSize: "30px", fontWeight: 900, color: C.white }}>Rp {rp(q.price)}</div>
+        <div style={{ fontSize: "14px", color: up ? C.up : C.down }}>
+          {q.change != null ? `${up ? "+" : ""}${rp(q.change)} ` : ""}({signed(q.changePct)})
+        </div>
+        <div style={{ fontSize: "10px", color: C.faint, marginTop: "4px" }}>
+          {new Date(data.timestamp).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" })} WIB
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SummaryTable({ data, active, onPick }) {
+  const th = { fontSize: "10px", color: C.dim, letterSpacing: "1px", textAlign: "left", padding: "6px 8px", fontWeight: "normal", whiteSpace: "nowrap" };
+  const td = { fontSize: "12px", padding: "8px", borderTop: "1px solid rgba(0,170,255,0.1)", whiteSpace: "nowrap" };
+  return (
+    <div style={card}>
+      <div style={label}>Ringkasan rencana (beli di support)</div>
+      <div className="scroll-x">
+        <table>
+          <thead>
+            <tr>
+              <th style={th}>GAYA</th><th style={th}>STATUS</th><th style={th}>ZONA ENTRY</th>
+              <th style={th}>STOP LOSS</th><th style={th}>TP1</th><th style={th}>TP2</th><th style={th}>R/R</th>
+            </tr>
+          </thead>
+          <tbody>
+            {STYLES.map((k) => {
+              const s = data.styles[k];
+              const b = s.plans.buyOnWeakness;
+              return (
+                <tr key={k} onClick={() => onPick(k)} style={{ cursor: "pointer", background: active === k ? "rgba(0,170,255,0.08)" : "transparent" }}>
+                  <td style={{ ...td, color: C.white, fontWeight: "bold" }}>{s.label}</td>
+                  <td style={{ ...td, color: VERDICT_COLOR[s.verdict], fontWeight: "bold" }}>{s.verdict}</td>
+                  <td style={td}>{range(b.entry)}</td>
+                  <td style={{ ...td, color: C.down }}>{rp(b.stopLoss)}</td>
+                  <td style={{ ...td, color: C.up }}>{range(b.tp1)}</td>
+                  <td style={{ ...td, color: C.up }}>{range(b.tp2)}</td>
+                  <td style={{ ...td, color: b.rr >= s.minRR ? C.up : C.warn }}>1:{b.rr}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function StyleTabs({ active, onPick, styles }) {
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "8px" }}>
+      {STYLES.map((k) => {
+        const s = styles[k];
+        const on = active === k;
+        return (
+          <button key={k} onClick={() => onPick(k)} style={{
+            padding: "10px 6px", borderRadius: "6px", cursor: "pointer", fontFamily: "inherit",
+            background: on ? "rgba(0,170,255,0.18)" : "rgba(0,0,0,0.4)",
+            border: `1px solid ${on ? C.accent : "rgba(0,170,255,0.15)"}`, color: on ? C.white : C.dim,
+          }}>
+            <div style={{ fontSize: "13px", fontWeight: "bold", letterSpacing: "1px" }}>{s.label.toUpperCase()}</div>
+            <div style={{ fontSize: "10px", marginTop: "3px", color: TREND_COLOR[s.trend] }}>{TREND_ICON[s.trend]} {s.trend}</div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function StyleDetail({ plan, price }) {
+  const vc = VERDICT_COLOR[plan.verdict] || C.warn;
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "12px" }}>
+      <div className="grid2">
+        {/* Verdict + trend */}
+        <div style={{ ...card, borderColor: `${vc}55` }}>
+          <div style={label}>Status {plan.label} · TF {plan.timeframe}</div>
+          <div style={{ fontSize: "24px", fontWeight: 900, color: vc, letterSpacing: "2px" }}>{plan.verdict}</div>
+          <p style={{ fontSize: "12px", color: "#a8c0d0", lineHeight: 1.6, margin: "8px 0" }}>{plan.reason}</p>
+          <div style={{ fontSize: "11px", color: C.dim, marginBottom: "6px" }}>
+            Tren: <span style={{ color: TREND_COLOR[plan.trend] }}>{TREND_ICON[plan.trend]} {plan.trend}</span> (skor {plan.trendScore})
+            · ATR {rp(plan.atr)}
+          </div>
+          <ul style={{ margin: 0, paddingLeft: "16px", fontSize: "11px", color: "#7a9aaa", lineHeight: 1.6 }}>
+            {plan.trendNotes.map((n) => <li key={n}>{n}</li>)}
+          </ul>
+          <div style={{ fontSize: "11px", color: C.dim, marginTop: "8px" }}>⏱ {plan.horizon}</div>
+          {plan.context && <InvestContext ctx={plan.context} />}
+        </div>
+
+        {/* Ladder */}
+        <Ladder plan={plan} price={price} />
+      </div>
+
+      <div className="grid2">
+        <PlanCard
+          title="Rencana A · Buy on Weakness"
+          subtitle="Antre beli saat harga turun ke support"
+          plan={plan.plans.buyOnWeakness}
+          style={plan.style}
+          minRR={plan.minRR}
+        />
+        <PlanCard
+          title="Rencana B · Breakout"
+          subtitle={`Beli jika tembus & bertahan di atas ${rp(plan.plans.breakout.trigger)}`}
+          plan={plan.plans.breakout}
+          style={plan.style}
+          minRR={plan.minRR}
+        />
+      </div>
+      {plan.projected && (
+        <div style={{ fontSize: "11px", color: C.warn }}>
+          ⚠ Tidak ada resistance teruji yang cukup jauh di atas entry, jadi sebagian target dihitung dari proyeksi ATR (lihat sumber "Proyeksi ATR").
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Ladder({ plan, price }) {
+  const rows = [
+    ...[...plan.resistances].reverse().map((z, i, arr) => ({ ...z, name: `R${arr.length - i}`, color: C.down })),
+    { price: true },
+    ...plan.supports.map((z, i) => ({ ...z, name: `S${i + 1}`, color: C.up })),
+  ];
+  const maxStrength = Math.max(1, ...plan.supports.concat(plan.resistances).map((z) => z.strength));
+  return (
+    <div style={card}>
+      <div style={label}>Zona support & resistance</div>
+      {rows.map((z, i) =>
+        z.price ? (
+          <div key="price" style={{ display: "flex", alignItems: "center", gap: "8px", margin: "6px 0" }}>
+            <div style={{ flex: 1, borderTop: `1px dashed ${C.accent}` }} />
+            <span style={{ fontSize: "12px", color: C.accent, fontWeight: "bold" }}>HARGA {rp(price)}</span>
+            <div style={{ flex: 1, borderTop: `1px dashed ${C.accent}` }} />
+          </div>
+        ) : (
+          <div key={i} title={z.sources.join(" · ")} style={{
+            padding: "7px 10px", marginBottom: "4px", borderRadius: "5px",
+            background: `${z.color}12`, borderLeft: `3px solid ${z.color}`,
+          }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <span style={{ fontSize: "11px", fontWeight: "bold", color: z.color, width: "24px" }}>{z.name}</span>
+              <span style={{ fontSize: "14px", fontWeight: 900, color: C.white }}>{range(z)}</span>
+              <span style={{ fontSize: "10px", color: C.dim, marginLeft: "auto" }}>{signed(z.distancePct)}</span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "4px" }}>
+              <div style={{ width: "60px", height: "4px", background: "rgba(255,255,255,0.08)", borderRadius: "2px" }}>
+                <div style={{ width: `${Math.min(100, (z.strength / maxStrength) * 100)}%`, height: "100%", background: z.color, borderRadius: "2px" }} />
+              </div>
+              <span style={{ fontSize: "10px", color: "#6a8a9a", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {z.sources.slice(0, 3).join(" · ")}{z.sources.length > 3 ? ` +${z.sources.length - 3}` : ""}
+              </span>
+            </div>
+          </div>
+        )
+      )}
+      <div style={{ fontSize: "10px", color: C.faint, marginTop: "6px" }}>Bar = kekuatan zona (jumlah & bobot level yang bertemu).</div>
+    </div>
+  );
+}
+
+function PlanCard({ title, subtitle, plan, style, minRR }) {
+  const slLabel = style === "investing" ? "INVALIDASI" : "STOP LOSS";
+  const rows = [
+    { k: "ZONA ENTRY", v: range(plan.entry), c: C.white },
+    { k: slLabel, v: `${rp(plan.stopLoss)} (${signed(plan.riskPct)})`, c: C.down },
+    { k: "TP1 (jual sebagian)", v: range(plan.tp1), c: C.up },
+    { k: "TP2 (target akhir)", v: `${range(plan.tp2)} (${signed(plan.rewardPct)})`, c: C.up },
+    { k: "RISK/REWARD", v: `1:${plan.rr}`, c: plan.rr >= minRR ? C.up : C.warn },
+  ];
+  return (
+    <div style={card}>
+      <div style={{ fontSize: "12px", fontWeight: "bold", color: C.white }}>{title}</div>
+      <div style={{ fontSize: "10px", color: C.dim, marginBottom: "10px" }}>{subtitle}</div>
+      {rows.map((r) => (
+        <div key={r.k} style={{ display: "flex", justifyContent: "space-between", gap: "8px", fontSize: "12px", padding: "4px 0", borderBottom: "1px solid rgba(0,170,255,0.06)" }}>
+          <span style={{ color: C.dim }}>{r.k}</span>
+          <span style={{ color: r.c, fontWeight: "bold", textAlign: "right" }}>{r.v}</span>
+        </div>
+      ))}
+      <div style={{ fontSize: "11px", color: "#7a9aaa", marginTop: "8px", lineHeight: 1.5 }}>{plan.note}</div>
+    </div>
+  );
+}
+
+function InvestContext({ ctx }) {
+  const items = [
+    ["Posisi 52 mgg", ctx.position52wPct != null ? `${ctx.position52wPct}%` : "—"],
+    ["PER", ctx.pe ?? "—"], ["PBV", ctx.pbv ?? "—"],
+    ["ROE", ctx.roe != null ? `${ctx.roe}%` : "—"],
+    ["Mkt cap", ctx.marketCapT != null ? `Rp ${ctx.marketCapT} T` : "—"],
+  ];
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(80px, 1fr))", gap: "6px", marginTop: "10px" }}>
+      {items.map(([k, v]) => (
+        <div key={k} style={{ background: "rgba(0,170,255,0.05)", borderRadius: "4px", padding: "6px", textAlign: "center" }}>
+          <div style={{ fontSize: "9px", color: C.dim }}>{k}</div>
+          <div style={{ fontSize: "12px", color: C.text, fontWeight: "bold" }}>{v}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function AiCard({ ai, state, active }) {
+  return (
+    <div style={{ ...card, background: "rgba(0,170,255,0.04)" }}>
+      <div style={label}>◈ Narasi AI</div>
+      {state === "loading" && <div style={{ fontSize: "12px", color: C.dim, animation: "blink 1s infinite" }}>Menyusun narasi...</div>}
+      {state === "error" && <div style={{ fontSize: "12px", color: C.dim }}>{ai?.error || "Narasi AI tidak tersedia."} Level di atas tetap valid.</div>}
+      {state === "done" && ai && (
+        <div style={{ fontSize: "13px", lineHeight: 1.7, color: "#a8c0d0" }}>
+          <p style={{ margin: "0 0 8px" }}>{ai.overall}</p>
+          <p style={{ margin: 0 }}><b style={{ color: C.white }}>{active[0].toUpperCase() + active.slice(1)}:</b> {ai[active]}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Method() {
+  return (
+    <details style={{ ...card, fontSize: "11px", color: "#7a9aaa", lineHeight: 1.7 }}>
+      <summary style={{ cursor: "pointer", color: C.dim, letterSpacing: "1px" }}>CARA LEVEL DIHITUNG</summary>
+      <ul style={{ paddingLeft: "18px", margin: "8px 0 0" }}>
+        <li><b>Scalping</b>: candle 15 menit (±4 hari), pivot harian, high/low kemarin, VWAP, open/high/low hari ini. Satuan risiko = ATR 15m.</li>
+        <li><b>Swing</b>: candle harian (±6 bulan), pivot mingguan, EMA20, MA50, Bollinger, high/low 1 & 3 bulan. Satuan risiko = ATR harian.</li>
+        <li><b>Investing</b>: candle mingguan (±3 tahun), pivot bulanan, MA200, high/low 52 minggu & 6 bulan, Fibonacci 52 minggu. Satuan risiko = ATR mingguan.</li>
+        <li>Semua sumber diberi bobot lalu digabung bila berdekatan → <b>zona konfluensi</b>. Makin banyak sumber bertemu, makin kuat zonanya. Volume profile (POC) dan angka bulat ikut dihitung.</li>
+        <li>Entry = zona support terdekat yang kuat. SL = di bawah zona dikurangi ATR. TP = resistance berikutnya dengan jarak minimum. Semua harga dibulatkan ke fraksi BEI.</li>
+      </ul>
+    </details>
   );
 }
