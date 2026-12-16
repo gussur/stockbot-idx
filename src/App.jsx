@@ -1,4 +1,5 @@
 import { useState, useRef } from "react";
+import { downloadCsv } from "./export.js";
 
 const POPULAR_STOCKS = ["BBCA", "BBRI", "BMRI", "TLKM", "ASII", "ANTM", "BREN", "ADRO", "ICBP", "GOTO"];
 const STYLES = ["scalping", "swing", "investing"];
@@ -96,7 +97,7 @@ export default function App() {
         </div>
 
         {/* Search */}
-        <div style={{ ...card, background: "rgba(0,170,255,0.05)", marginBottom: "20px" }}>
+        <div className="no-print" style={{ ...card, background: "rgba(0,170,255,0.05)", marginBottom: "20px" }}>
           <div style={{ display: "flex", gap: "10px" }}>
             <div style={{ flex: 1, position: "relative" }}>
               <span style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: C.accent }}>$</span>
@@ -159,16 +160,20 @@ export default function App() {
         {data && !loading && (
           <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "14px" }}>
             <QuoteCard data={data} />
+            <ExportBar data={data} ai={aiState === "done" ? ai : null} aiLoading={aiState === "loading"} />
             <SummaryTable data={data} active={active} onPick={setActive} />
-            <StyleTabs active={active} onPick={setActive} styles={data.styles} />
-            <StyleDetail plan={data.styles[active]} price={data.quote.price} />
-            <AiCard ai={ai} state={aiState} active={active} />
+            <div className="no-print" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "14px" }}>
+              <StyleTabs active={active} onPick={setActive} styles={data.styles} />
+              <StyleDetail plan={data.styles[active]} price={data.quote.price} />
+              <AiCard ai={ai} state={aiState} active={active} />
+            </div>
+            <PrintReport data={data} ai={aiState === "done" ? ai : null} />
             {data.meta.warnings.length > 0 && (
               <div style={{ fontSize: "13px", color: C.warn }}>
                 {data.meta.warnings.map((w) => <div key={w}>⚠ {w}</div>)}
               </div>
             )}
-            <Method />
+            <div className="no-print"><Method /></div>
             <div style={{ fontSize: "12px", color: C.faint, textAlign: "center", padding: "8px", lineHeight: 1.6 }}>
               ⚠ Bukan rekomendasi investasi. Level dihitung otomatis dari data historis dan bisa gagal ditembus/dipertahankan.
               Data TradingView & Yahoo bisa tertunda ±10–15 menit. Selalu pakai stop loss dan atur ukuran posisi.
@@ -179,6 +184,16 @@ export default function App() {
 
       <style>{`
         @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.5} }
+        .print-only { display: none; }
+        @media print {
+          @page { size: A4; margin: 12mm; }
+          html, body { background: ${C.bg} !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          .no-print { display: none !important; }
+          .print-only { display: grid !important; }
+          .print-style { break-before: page; }
+          .grid2 { grid-template-columns: 1fr 1fr !important; }
+          .grid2 > *, table, tr { break-inside: avoid; }
+        }
         * { box-sizing: border-box; }
         body { margin: 0; padding: 0; background: ${C.bg}; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
         p, li { max-width: 72ch; }
@@ -559,6 +574,49 @@ function Landing() {
       <p style={{ fontSize: "13px", color: C.faint, textAlign: "center", margin: "0 auto" }}>
         Bukan rekomendasi investasi. Semua level dihitung otomatis dari data historis dan bisa gagal.
       </p>
+    </div>
+  );
+}
+
+function ExportBar({ data, ai, aiLoading }) {
+  const btn = {
+    padding: "9px 14px", background: "rgba(51,187,255,0.12)", border: "1px solid rgba(51,187,255,0.4)",
+    borderRadius: "8px", color: C.accent, cursor: "pointer", fontFamily: "inherit", fontSize: "14px", fontWeight: 600,
+  };
+  return (
+    <div className="no-print" style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+      <button style={btn} onClick={() => downloadCsv(data, ai)}>⬇ Unduh CSV (Excel)</button>
+      <button style={btn} onClick={() => window.print()}>🖨 Simpan PDF / Cetak</button>
+      <span style={{ fontSize: "13px", color: C.faint }}>
+        {aiLoading ? "Narasi AI sedang disusun; tunggu sebentar agar ikut terunduh." : "Berisi ketiga gaya trading sekaligus."}
+      </span>
+    </div>
+  );
+}
+
+function PrintReport({ data, ai }) {
+  return (
+    <div className="print-only" style={{ gridTemplateColumns: "minmax(0, 1fr)", gap: "14px" }}>
+      {ai && (
+        <div style={card}>
+          <div style={label}>Narasi AI</div>
+          <p style={{ fontSize: "14px", margin: 0, color: C.text }}>{ai.overall}</p>
+        </div>
+      )}
+      {STYLES.map((k) => (
+        <section key={k} className="print-style" style={{ display: "grid", gap: "12px" }}>
+          <h2 style={{ fontSize: "20px", color: C.white, margin: 0 }}>
+            {data.ticker} · {data.styles[k].label}
+          </h2>
+          <StyleDetail plan={data.styles[k]} price={data.quote.price} />
+          {ai && (
+            <div style={card}>
+              <div style={label}>Narasi AI · {data.styles[k].label}</div>
+              <p style={{ fontSize: "14px", margin: 0, color: C.text }}>{ai[k]}</p>
+            </div>
+          )}
+        </section>
+      ))}
     </div>
   );
 }
